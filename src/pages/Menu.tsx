@@ -1,4 +1,3 @@
-import React from "react";
 import { useCatalog } from "../catalog/useCatalog";
 import { Button } from "../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../components/ui/card";

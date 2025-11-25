@@ -1,11 +1,10 @@
 import React, { useState } from "react";
 import { useCart } from "../cart/CartContext";
-import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import { Textarea } from "../components/ui/textarea";
 
 export default function Checkout() {
-  const { state, total, clear } = useCart();
+const {} = useCart();
   const [form, setForm] = useState({
     nombre: "",
     telefono: "",
@@ -22,26 +21,7 @@ export default function Checkout() {
   const onNotas = (e: React.ChangeEvent<HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, notas: e.target.value }));
 
-  const disable =
-    !form.nombre || !form.telefono || !form.direccion || state.items.length === 0;
 
-  function confirmar() {
-    const pedido = {
-      ...form,
-      items: state.items.map((i) => ({
-        id: i.product.id,
-        name: i.product.name,
-        qty: i.qty,
-        price: i.product.price,
-      })),
-      total,
-      fecha: new Date().toISOString(),
-    };
-    localStorage.setItem("pedido:last", JSON.stringify(pedido));
-    clear();
-    alert("¡Pedido confirmado! (guardado en localStorage → pedido:last)");
-    window.location.href = "/";
-  }
 
   return (
     <div className="mx-auto max-w-4xl px-4 sm:px-6 lg:px-8 py-10">

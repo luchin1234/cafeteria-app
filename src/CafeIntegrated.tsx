@@ -23,86 +23,79 @@ import {
   doc,
 } from "firebase/firestore";
 
-const firebaseConfig = {
-  apiKey: import.meta.env.VITE_FIREBASE_API_KEY as string,
-  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN as string,
-  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID as string,
-  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET as string,
-  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID as string,
-  appId: import.meta.env.VITE_FIREBASE_APP_ID as string,
-};
-
-const firebaseApp = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
-const db = getFirestore(firebaseApp);
-
 /* ======================
        Cloudinary
 ====================== */
-const CLOUD_NAME = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME as string;     // p.ej. "demo"
-const UPLOAD_PRESET = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET as string; // preset UNSIGNED
-const CLOUDINARY_UPLOAD_URL = `https://api.cloudinary.com/v1_1/${CLOUD_NAME}/image/upload`;
+const firebaseConfig = {
+  apiKey: import.meta.env.VITE_FIREBASE_API_KEY,
+  authDomain: import.meta.env.VITE_FIREBASE_AUTH_DOMAIN,
+  projectId: import.meta.env.VITE_FIREBASE_PROJECT_ID,
+  storageBucket: import.meta.env.VITE_FIREBASE_STORAGE_BUCKET,
+  messagingSenderId: import.meta.env.VITE_FIREBASE_MESSAGING_SENDER_ID,
+  appId: import.meta.env.VITE_FIREBASE_APP_ID,
+};
 
-/* ======================
-          Tipos
-====================== */
-interface MenuItem {
+const app = getApps().length ? getApps()[0] : initializeApp(firebaseConfig);
+const db = getFirestore(app);
+
+type CafeItem = {
   id?: string;
   name: string;
   desc: string;
-  price: string; // "S/ 12"
+  price: string;
   tag?: string;
-  imageUrl?: string | null;
+  imageUrl?: string;
   createdAt?: any;
+};
+
+const CLOUDINARY_UPLOAD_PRESET = import.meta.env.VITE_CLOUDINARY_PRESET;
+const CLOUDINARY_CLOUD_NAME = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
+
+async function uploadImageToCloudinary(file: File): Promise<string> {
+  const formData = new FormData();
+  formData.append("file", file);
+  formData.append("upload_preset", CLOUDINARY_UPLOAD_PRESET);
+
+  const res = await fetch(`https://api.cloudinary.com/v1_1/${CLOUDINARY_CLOUD_NAME}/image/upload`, {
+    method: "POST",
+    body: formData,
+  });
+
+  if (!res.ok) {
+    throw new Error("Error al subir imagen");
+  }
+
+  const data = await res.json();
+  return data.secure_url as string;
 }
 
 /* ======================
-   Hook: leer menú en tiempo real
+      UploadDropzone
 ====================== */
-function useMenuItems() {
-  const [items, setItems] = useState<MenuItem[]>([]);
-  const [loading, setLoading] = useState(true);
 
-  useEffect(() => {
-    const q = query(collection(db, "menuItems"), orderBy("createdAt", "desc"));
-    const unsub = onSnapshot(q, (snap) => {
-      const data: MenuItem[] = snap.docs.map((d) => ({ id: d.id, ...(d.data() as any) }));
-      setItems(data);
-      setLoading(false);
-    });
-    return () => unsub();
-  }, []);
+type UploadDropzoneProps = {
+  value?: string;
+  onChange: (url: string) => void;
+};
 
-  return { items, loading };
-}
-
-/* ======================
-   Uploader Cloudinary
-====================== */
-function CloudinaryUploader({ onUploaded }: { onUploaded: (url: string) => void }) {
+function UploadDropzone({ value, onChange }: UploadDropzoneProps) {
   const [dragOver, setDragOver] = useState(false);
   const [uploading, setUploading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   async function uploadFile(file: File) {
-    setError(null);
-    setUploading(true);
     try {
-      const form = new FormData();
-      form.append("file", file);
-      form.append("upload_preset", UPLOAD_PRESET || "");
-
-      const res = await fetch(CLOUDINARY_UPLOAD_URL, { method: "POST", body: form });
-      if (!res.ok) throw new Error("Fallo al subir imagen a Cloudinary");
-      const json = await res.json();
-      onUploaded(json.secure_url);
-    } catch (e: any) {
-      setError(e.message || "Error de carga");
+      setUploading(true);
+      const url = await uploadImageToCloudinary(file);
+      onChange(url);
+    } catch (e) {
+      console.error(e);
+      alert("No se pudo subir la imagen");
     } finally {
       setUploading(false);
     }
   }
 
-  function onChange(e: React.ChangeEvent<HTMLInputElement>) {
+  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const f = e.target.files?.[0];
     if (f) uploadFile(f);
   }
@@ -118,52 +111,71 @@ function CloudinaryUploader({ onUploaded }: { onUploaded: (url: string) => void 
         onDrop={(e) => {
           e.preventDefault();
           setDragOver(false);
-          const f = e.dataTransfer.files?.[0];
-          if (f) uploadFile(f);
+          const file = e.dataTransfer.files?.[0];
+          if (file) uploadFile(file);
         }}
-        className={`flex flex-col items-center justify-center gap-3 rounded-2xl border p-6 text-center cursor-pointer ${
-          dragOver ? "bg-neutral-50" : "bg-white"
+        className={`flex flex-col items-center justify-center border-2 border-dashed rounded-2xl px-6 py-8 cursor-pointer transition ${
+          dragOver ? "border-amber-400 bg-amber-50/40" : "border-neutral-200 bg-neutral-50/40"
         }`}
       >
-        <input type="file" accept="image/*" className="hidden" onChange={onChange} />
-        {uploading ? <Loader2 className="h-6 w-6 animate-spin" /> : <Upload className="h-6 w-6" />}
-        <div className="text-sm">
-          <p className="font-medium">Arrastra una imagen o haz clic para seleccionar</p>
-          <p className="text-gray-600">.jpg .png .webp (hasta 5MB)</p>
-        </div>
+        <input type="file" accept="image/*" onChange={handleFileChange} className="hidden" />
+        {uploading ? (
+          <div className="flex flex-col items-center gap-2">
+            <Loader2 className="h-6 w-6 animate-spin text-amber-500" />
+            <p className="text-sm text-neutral-500">Subiendo imagen...</p>
+          </div>
+        ) : (
+          <>
+            <div className="flex items-center gap-2 text-neutral-700">
+              <Upload className="h-5 w-5" />
+              <span className="font-medium text-sm">Haz clic o arrastra una imagen</span>
+            </div>
+            <p className="mt-2 text-xs text-neutral-500 text-center">
+              JPG, PNG, WEBP. Tamaño máximo 5MB. Se almacenará de forma segura con Cloudinary.
+            </p>
+          </>
+        )}
       </label>
-      {error && <p className="text-sm text-red-600 mt-2">{error}</p>}
+      {value && (
+        <div className="mt-3 relative">
+          <img src={value} alt="preview" className="rounded-xl h-40 w-full object-cover" />
+        </div>
+      )}
     </div>
   );
 }
 
 /* ======================
-  Formulario: crear ítems
+   Formulario de producto
 ====================== */
-function AdminMenuForm({ onCreated }: { onCreated?: (item: MenuItem) => void }) {
-  const [form, setForm] = useState<MenuItem>({
+
+function NewItemForm({ onCreated }: { onCreated: () => void }) {
+  const [form, setForm] = useState<CafeItem>({
     name: "",
     desc: "",
-    price: "S/ ",
+    price: "",
     tag: "",
     imageUrl: "",
   });
   const [saving, setSaving] = useState(false);
 
   async function saveItem() {
-    if (!form.name || !form.price) return;
-    setSaving(true);
+    if (!form.name || !form.price) {
+      alert("Nombre y precio son obligatorios");
+      return;
+    }
+
     try {
-      const ref = await addDoc(collection(db, "menuItems"), {
-        name: form.name,
-        desc: form.desc,
-        price: form.price,
-        tag: form.tag || null,
-        imageUrl: form.imageUrl || null,
+      setSaving(true);
+      await addDoc(collection(db, "cafeteria_items"), {
+        ...form,
         createdAt: serverTimestamp(),
       });
-      onCreated?.({ ...form, id: ref.id });
-      setForm({ name: "", desc: "", price: "S/ ", tag: "", imageUrl: "" });
+      setForm({ name: "", desc: "", price: "", tag: "", imageUrl: "" });
+      onCreated();
+    } catch (e) {
+      console.error(e);
+      alert("No se pudo guardar el producto");
     } finally {
       setSaving(false);
     }
@@ -178,23 +190,31 @@ function AdminMenuForm({ onCreated }: { onCreated?: (item: MenuItem) => void }) 
         <Input
           placeholder="Nombre"
           value={form.name}
-          onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
+          onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+            setForm((f) => ({ ...f, name: e.target.value }))
+          }
         />
         <Textarea
           placeholder="Descripción"
           value={form.desc}
-          onChange={(e) => setForm((f) => ({ ...f, desc: e.target.value }))}
+          onChange={(e: React.ChangeEvent<HTMLTextAreaElement>) =>
+            setForm((f) => ({ ...f, desc: e.target.value }))
+          }
         />
         <div className="grid grid-cols-2 gap-3">
           <Input
             placeholder="Precio (S/ 12)"
             value={form.price}
-            onChange={(e) => setForm((f) => ({ ...f, price: e.target.value }))}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+              setForm((f) => ({ ...f, price: e.target.value }))
+            }
           />
           <Input
             placeholder="Tag (Opcional)"
             value={form.tag}
-            onChange={(e) => setForm((f) => ({ ...f, tag: e.target.value }))}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) =>
+              setForm((f) => ({ ...f, tag: e.target.value }))
+            }
           />
         </div>
         <div className="grid gap-2">
@@ -208,11 +228,15 @@ function AdminMenuForm({ onCreated }: { onCreated?: (item: MenuItem) => void }) 
                 className="absolute top-2 right-2 rounded-xl"
                 onClick={() => setForm((f) => ({ ...f, imageUrl: "" }))}
               >
-                <X className="h-4 w-4" />
+                <X className="h-4 w-4 mr-1" />
+                Quitar
               </Button>
             </div>
           ) : (
-            <CloudinaryUploader onUploaded={(url) => setForm((f) => ({ ...f, imageUrl: url }))} />
+            <UploadDropzone
+              value={form.imageUrl}
+              onChange={(url) => setForm((f) => ({ ...f, imageUrl: url }))}
+            />
           )}
         </div>
         <div className="flex justify-end">
@@ -228,105 +252,149 @@ function AdminMenuForm({ onCreated }: { onCreated?: (item: MenuItem) => void }) 
 /* ======================
   Tarjeta de producto
 ====================== */
-function ProductCard({ item }: { item: MenuItem }) {
-  async function remove() {
-    if (!item.id) return;
-    await deleteDoc(doc(db, "menuItems", item.id));
-  }
+
+function CafeItemCard({ item, onDelete }: { item: CafeItem; onDelete: () => void }) {
   return (
-    <Card className="overflow-hidden rounded-2xl shadow-sm">
-      {item.imageUrl ? (
-        <img src={item.imageUrl} alt={item.name} className="h-40 w-full object-cover" />
-      ) : (
-        <div className="h-40 w-full grid place-items-center bg-neutral-100">
-          <ImageIcon className="h-6 w-6" />
-        </div>
-      )}
-      <CardHeader className="pb-2">
-        <div className="flex items-center justify-between">
-          <CardTitle className="text-xl font-semibold">{item.name}</CardTitle>
+    <motion.div
+      layout
+      initial={{ opacity: 0, y: 20 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.4 }}
+    >
+      <Card className="rounded-2xl overflow-hidden border-0 shadow-sm bg-white/70 backdrop-blur">
+        <div className="relative h-40">
+          {item.imageUrl ? (
+            <img src={item.imageUrl} alt={item.name} className="w-full h-full object-cover" />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-amber-100 to-orange-100">
+              <ImageIcon className="h-10 w-10 text-amber-500/60" />
+            </div>
+          )}
           {item.tag && (
-            <Badge className="rounded-2xl" variant="secondary">
+            <Badge className="absolute top-3 left-3 bg-amber-500 text-white rounded-2xl px-3 py-1 text-xs">
               {item.tag}
             </Badge>
           )}
+          <Button
+            variant="outline"
+            className="absolute top-3 right-3 rounded-full h-8 w-8 bg-white/90 p-0"
+            onClick={onDelete}
+          >
+            <Trash2 className="h-4 w-4 text-red-500" />
+          </Button>
         </div>
-      </CardHeader>
-      <CardContent className="pt-0">
-        <p className="text-sm text-gray-600">{item.desc}</p>
-        <div className="mt-4 flex items-center justify-between">
-          <span className="font-semibold">{item.price}</span>
-          <div className="flex items-center gap-2">
-            <Button size="sm" className="rounded-2xl">Añadir</Button>
-            {item.id && (
-              <Button size="sm" variant="outline" className="rounded-2xl" onClick={remove}>
-                <Trash2 className="h-4 w-4" />
-              </Button>
-            )}
+        <CardContent className="p-4">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <h3 className="font-semibold text-neutral-900">{item.name}</h3>
+              <p className="text-sm text-neutral-500 mt-1 line-clamp-2">{item.desc}</p>
+            </div>
+            <p className="font-semibold text-amber-600 whitespace-nowrap">{item.price}</p>
           </div>
-        </div>
-      </CardContent>
-    </Card>
+        </CardContent>
+      </Card>
+    </motion.div>
   );
 }
 
 /* ======================
-   Página
+    Lista de productos
 ====================== */
+
 export default function CafeIntegrated() {
-  const { items, loading } = useMenuItems();
+  const [items, setItems] = useState<CafeItem[]>([]);
+  const [filter, setFilter] = useState<string>("Todos");
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    const q = query(collection(db, "cafeteria_items"), orderBy("createdAt", "desc"));
+    const unsub = onSnapshot(q, (snapshot) => {
+      const data: CafeItem[] = [];
+      snapshot.forEach((docSnap) => {
+        const d = docSnap.data() as CafeItem;
+        data.push({ ...d, id: docSnap.id });
+      });
+      setItems(data);
+      setLoading(false);
+    });
+
+    return () => unsub();
+  }, []);
+
+  async function deleteItem(id?: string) {
+    if (!id) return;
+    if (!confirm("¿Deseas eliminar este producto?")) return;
+    try {
+      await deleteDoc(doc(db, "cafeteria_items", id));
+    } catch (e) {
+      console.error(e);
+      alert("No se pudo eliminar el producto");
+    }
+  }
+
+  const tags = ["Todos", "Más pedido", "Nuevo", "Frío", "Caliente", "Cremoso"];
+
+  const filteredItems =
+    filter === "Todos" ? items : items.filter((i) => (i.tag || "").toLowerCase() === filter.toLowerCase());
 
   return (
-    <div className="min-h-screen bg-gradient-to-b from-amber-50 to-white">
-      <header className="border-b bg-white sticky top-0 z-40">
-        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
-          <div className="inline-flex items-center gap-2">
-            <Coffee className="h-6 w-6" />
-            <span className="font-semibold tracking-tight">Cafetería Aroma</span>
+    <div className="min-h-screen bg-gradient-to-b from-amber-50 via-orange-50/60 to-neutral-50">
+      <div className="max-w-6xl mx-auto px-4 py-10 space-y-10">
+        <header className="flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <div className="h-10 w-10 rounded-2xl bg-amber-500/10 flex items-center justify-center">
+              <Coffee className="h-6 w-6 text-amber-600" />
+            </div>
+            <div>
+              <h1 className="text-xl font-semibold text-neutral-900">Panel de productos · Cafetería Aroma</h1>
+              <p className="text-xs text-neutral-500">
+                Gestiona tu carta en tiempo real, incluyendo imágenes, descripciones y precios.
+              </p>
+            </div>
           </div>
-          <div className="text-sm text-gray-600">Cloudinary + Firebase</div>
-        </div>
-      </header>
+        </header>
 
-      <main className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 py-10">
-        <div className="grid lg:grid-cols-[2fr,1fr] gap-8 items-start">
-          <section>
-            <h2 className="text-2xl md:text-3xl font-bold tracking-tight">Menú</h2>
-            <p className="text-gray-600 mt-1">Productos en vivo desde Firestore.</p>
-            {loading ? (
-              <p className="mt-6 text-sm text-gray-600">Cargando...</p>
-            ) : items.length === 0 ? (
-              <p className="mt-6 text-sm text-gray-600">Aún no hay productos. Crea el primero 👉</p>
-            ) : (
-              <div className="mt-6 grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                {items.map((it, i) => (
-                  <motion.div
-                    key={it.id || i}
-                    initial={{ opacity: 0, y: 12 }}
-                    whileInView={{ opacity: 1, y: 0 }}
-                    viewport={{ once: true }}
-                    transition={{ delay: i * 0.04 }}
+        <main className="grid gap-8 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] items-start">
+          <NewItemForm onCreated={() => {}} />
+          <section className="space-y-4">
+            <div className="flex items-center justify-between gap-3">
+              <h2 className="text-base font-semibold text-neutral-900">Productos en carta</h2>
+              <div className="flex flex-wrap gap-2">
+                {tags.map((t) => (
+                  <Button
+                    key={t}
+                    size="sm"
+                    variant={t === filter ? "default" : "outline"}
+                    className={`rounded-2xl text-xs ${
+                      t === filter ? "bg-amber-500 text-white border-amber-500" : "bg-white text-neutral-700"
+                    }`}
+                    onClick={() => setFilter(t)}
                   >
-                    <ProductCard item={it} />
-                  </motion.div>
+                    {t}
+                  </Button>
+                ))}
+              </div>
+            </div>
+
+            {loading ? (
+              <div className="flex items-center justify-center py-10 text-neutral-500 text-sm">
+                <Loader2 className="h-4 w-4 mr-2 animate-spin" />
+                Cargando productos...
+              </div>
+            ) : filteredItems.length === 0 ? (
+              <div className="py-10 text-center text-neutral-400 text-sm">
+                No hay productos para esta categoría todavía.
+              </div>
+            ) : (
+              <div className="grid gap-4 sm:grid-cols-2">
+                {filteredItems.map((item) => (
+                  <CafeItemCard key={item.id} item={item} onDelete={() => deleteItem(item.id)} />
                 ))}
               </div>
             )}
           </section>
-
-          <aside className="space-y-4">
-            <AdminMenuForm />
-            <div className="rounded-2xl border p-4 bg-neutral-50 text-xs leading-relaxed">
-              <p className="font-medium">Notas de seguridad</p>
-              <ul className="list-disc pl-4 mt-2 space-y-1">
-                <li>Usa <span className="font-medium">upload presets UNSIGNED</span> solo en desarrollo; para producción, usa firma en servidor.</li>
-                <li>Guarda las claves en <code>.env</code> (no las subas al repositorio público).</li>
-                <li>Ajusta reglas de Firestore para permitir solo lo necesario.</li>
-              </ul>
-            </div>
-          </aside>
-        </div>
-      </main>
+        </main>
+      </div>
     </div>
   );
 }
